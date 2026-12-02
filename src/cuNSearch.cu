@@ -43,7 +43,7 @@ namespace cuNSearch
 {
 	NeighborhoodSearch::NeighborhoodSearch(Real searchRadius, bool /*erase_empty_cells*/)
 	{
-		deviceData = make_unique<cuNSearchDeviceData>(searchRadius);
+		deviceData = std::make_unique<cuNSearchDeviceData>(searchRadius);
 		set_radius(searchRadius);
 	}
 
