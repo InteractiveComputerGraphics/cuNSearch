@@ -13,13 +13,14 @@ The library interface is similar to the CPU neighborhood search [CompactNSearch]
 This project is based on [CMake](https://cmake.org/). Simply generate project, Makefiles, etc. using [CMake](https://cmake.org/) and compile the project with the compiler of your choice.
 
 Requirements:
-- CMake 3.12
-- CUDA SDK 9.0 or newer
-- C++ 11
+- CMake 3.18
+- CUDA SDK 11.0 or newer
+- C++ 17
 
 The code was tested with the following configurations:
-- Windows 10 64-bit, CMake 3.12.3, Visual Studio 2017, CUDA SDK 10.1
-- Debian 9 64-bit, CMake 3.12.3, GCC 6.3.0, CUDA SDK 9.2
+- Windows 11 64-bit, CMake 4.0.3, Visual Studio 2022, CUDA SDK 13.5
+
+The tests (comparison with a brute-force search) can be run with ```ctest``` in the build directory.
 
 
 ## Usage
@@ -41,17 +42,13 @@ nsearch.find_neighbors();
 Finally, the neighborhood information can be accessed as follows
 ```c++
 PointSet const& ps = nsearch.point_set(point_set_id);
-for (int i = 0; i < ps.n_points(); ++i)
+for (unsigned int i = 0; i < ps.n_points(); ++i)
 {
-	for (int j = 0; j < ps.n_neighbors(i); ++j)
+	// Neighbors of the ith point in the point set with the id point_set_id (here: the same point set).
+	for (unsigned int j = 0; j < ps.n_neighbors(point_set_id, i); ++j)
 	{
-    	// Return PointID of the jth neighbor of the ith particle in the 0th point set.
-	    PointID const& pid = ps.neighbor(0, i, j);
-	    // ...
-	    // Do whatever you want with the point id. The id contains two indices.
-	    // The first field pid.point_set_id represents the unique point set id returnd by add_point_set.
-	    // The second field pid.point_id stands for the index of the neighboring particle within
-	    // the containing point set.
+	    // Index of the jth neighbor of the ith point within the point set point_set_id.
+	    const unsigned int pid = ps.neighbor(point_set_id, i, j);
 	    // ...
 	}
 }
@@ -68,6 +65,12 @@ ps.sort_field(positions.data());
 Assuming that there is additional information stored per-point (e.g. velocity, color, mass etc.) the information **must** also be reorded using the same method to maintain consistency. Subsequently, the ```find_neighbors``` function has to be invoked again to update the neighborhood information.
 
 Another self-explaining (benchmark) [demo](demo/main.cu) is contained in the project.
+
+The neighbors of a single point of a point set or of an arbitrary position can be determined with ```nsearch.find_neighbors(point_set_id, point_index, neighbors)``` and ```nsearch.find_neighbors(x, neighbors)```.
+
+## GPU Interface
+
+CUDA solvers can keep all data on the GPU: ```find_neighbors_device()``` performs the search with the GPU positions ```PointSet::device_points()```, ```PointSet::device_neighbor_list(j)``` returns the neighbor lists in GPU memory (can be passed to a kernel), ```set_host_neighbor_lists(false)``` avoids the copy of the lists to the host and ```z_sort_device()``` / ```PointSet::sort_field_device()``` sort GPU arrays. See [cuNSearch.h](include/cuNSearch.h) for an example.
 
 ## Activation Table
 

@@ -64,3 +64,10 @@ void CudaHelper::CheckLastError()
 		throw CUDAException(temp);
 	}
 }
+void CudaHelper::CheckError(cudaError_t status)
+{
+	if (status != cudaSuccess)
+	{
+		throw CUDAException(cudaGetErrorString(status));
+	}
+}

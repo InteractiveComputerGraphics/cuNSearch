@@ -13,6 +13,29 @@ namespace cuNSearch
 	* @class NeighborhoodSearch
 	* Stores point data multiple set of points in which neighborhood information for a fixed
 	* radius r should be generated.
+	*
+	* Host interface: identical to CompactNSearch::NeighborhoodSearch (add_point_set,
+	* find_neighbors, z_sort, PointSet::n_neighbors / neighbor / neighbor_list / sort_field, ...),
+	* so cuNSearch can be used as a drop-in replacement. Two points are neighbors if
+	* 0 < |x_i - x_j| < r. There is no limit on the number of neighbors.
+	*
+	* Device interface for CUDA solvers (all data stays on the GPU):
+	*  - PointSet::device_points(): positions on the GPU; a solver can update them directly.
+	*  - find_neighbors_device(): search with the GPU positions, no host <-> device transfers.
+	*  - PointSet::device_neighbor_list(j): CSR neighbor lists (DeviceNeighborList), usable in kernels.
+	*  - set_host_neighbor_lists(false): do not copy the neighbor lists to the host.
+	*  - z_sort_device() + PointSet::sort_field_device(): z-order sorting of GPU arrays.
+	* All work is issued on the default CUDA stream (kernels of the solver on the default stream
+	* are ordered with it).
+	*
+	* Typical CUDA solver loop:
+	*     nsearch.set_host_neighbor_lists(false);
+	*     // upload once: positions are copied to the GPU by add_point_set()
+	*     for each step:
+	*         if (step % 500 == 0) { nsearch.z_sort_device(); fluid.sort_field_device(d_x); fluid.sort_field_device(d_v); ... }
+	*         nsearch.find_neighbors_device();
+	*         auto nl = nsearch.point_set(fluid).device_neighbor_list(fluid);
+	*         myKernel<<<...>>>(nl, fluid.device_points(), ...);
 	*/
 	class NeighborhoodSearch
 	{
@@ -25,8 +48,10 @@ namespace cuNSearch
 		* Constructor.
 		* Creates a new instance of the neighborhood search class.
 		* @param r Search radius. If two points are closer to each other than a distance r they are considered neighbors.
+		* @param erase_empty_cells Only for compatibility with CompactNSearch (ignored: cuNSearch
+		* rebuilds its sparse grid in every search, so there are no empty cells).
 		*/
-		NeighborhoodSearch(Real searchRadius);
+		NeighborhoodSearch(Real searchRadius, bool erase_empty_cells = false);
 
 		/**
 		* Destructor.
@@ -91,14 +116,53 @@ namespace cuNSearch
 		/**
 		* Performs the actual query. This method will assign a list of neighboring points to each point
 		* every added point set.
+		* The host positions of all dynamic point sets are copied to the GPU first. The neighbor
+		* lists are available on the GPU (PointSet::device_neighbor_list) and, if
+		* host_neighbor_lists() is true, also on the host.
+		* @param points_changed If false, the positions are assumed to be unchanged since the last search.
 		*/
 		void find_neighbors(bool points_changed = true);
 
 		/**
-		* Performs the actual query for a single point. This method return a list of neighboring points. Note: That points_changed() must be called each time
-		* when the positions of a point set changed.
+		* Like find_neighbors(), but uses the positions in GPU memory (PointSet::device_points()),
+		* e.g. after a CUDA solver updated them. No positions are copied between host and device.
+		* @param points_changed If false, the positions are assumed to be unchanged since the last search.
+		*/
+		void find_neighbors_device(bool points_changed = true);
+
+		/**
+		* If false, the neighbor lists are only computed on the GPU and not copied to the host
+		* (saves the transfer, which dominates the run time for large point sets). The host
+		* accessors PointSet::n_neighbors / neighbor / neighbor_list must not be used then.
+		* Default: true.
+		*/
+		void set_host_neighbor_lists(bool enabled) { m_hostNeighborLists = enabled; }
+		bool host_neighbor_lists() const { return m_hostNeighborLists; }
+
+		/**
+		* Performs the query for a single point of a point set. After the call, neighbors[j] contains
+		* the indices (in ascending order) of all points of point set j that are neighbors of point
+		* point_index of point set point_set_id. neighbors[j] is empty if point set point_set_id does
+		* not search point set j (see set_active()).
+		* The query uses the current host position of the query point and the search grids of the
+		* last find_neighbors() / update_point_sets() call. Therefore, update_point_sets() must be
+		* called each time when the positions of a point set changed.
+		* After find_neighbors_device() / z_sort_device(), the GPU position of the query point is used.
+		* The result is identical to the lists computed by find_neighbors() for the same positions.
+		* Each call launches a small CUDA kernel per searched point set, so this is meant for few
+		* queries; use find_neighbors() to search the neighbors of all points.
+		* @throws std::out_of_range if point_set_id or point_index is invalid.
 		*/
 		void find_neighbors(unsigned int point_set_id, unsigned int point_index, std::vector<std::vector<unsigned int>> &neighbors);
+
+		/**
+		* Performs the query for an arbitrary position x (3 Real values). After the call, neighbors[j]
+		* contains the indices (in ascending order) of all points of point set j that are neighbors
+		* of x, for all point sets j. Points at exactly the position x are not reported.
+		* As for the single point query above, update_point_sets() must be called each time when the
+		* positions of a point set changed.
+		*/
+		void find_neighbors(Real const* x, std::vector<std::vector<unsigned int>> &neighbors);
 
 		/**
 		* Update neighborhood search data structures after a position change.
@@ -129,8 +193,23 @@ namespace cuNSearch
 		* to invoke the sort_field function on the position array. Moreover, be aware the the grid has
 		* be reinitialized after each sort. Therefore, the points should not be reordered too
 		* frequently.
+		* The table is computed from the current host positions (copied to the GPU) and is also
+		* available for GPU arrays (PointSet::sort_field_device).
 		*/
 		void z_sort();
+
+		/**
+		* Like z_sort(), but computes the sort table from the positions in GPU memory
+		* (PointSet::device_points()). Reorder the GPU arrays with PointSet::sort_field_device()
+		* (including device_points()!) and/or host arrays with PointSet::sort_field() afterwards.
+		*/
+		void z_sort_device();
+
+		/**
+		* Forces a complete rebuild of all data structures in the next search (CompactNSearch
+		* compatible).
+		*/
+		void reset() { isInitialized = false; }
 
 		/*
 		* @returns Returns the radius in which point neighbors are searched.
@@ -183,12 +262,25 @@ namespace cuNSearch
 
 	private:
 		bool isInitialized = false;
+		bool m_hostNeighborLists = true;
+		bool m_devicePositions = false;   // last search used the GPU positions (find_neighbors_device)
 		Real searchRadius;
 		ActivationTable m_activation_table;
 
 		// Implementation and cuda data are hidden in the cuNSearchDeviceData class to avoid unnecessary dependencies in public headers.
 		std::unique_ptr<cuNSearchDeviceData> deviceData;
 
-		void updatePointSet(PointSet &pointSet);
+		/** Rebuilds the search grid of a point set; uploads the host positions first if uploadPoints. */
+		void updatePointSet(PointSet &pointSet, bool uploadPoints = true);
+
+		/** Updates the grids (if points changed) and computes all active neighbor lists. */
+		void search(bool points_changed, bool uploadPoints);
+
+		/** Builds the grids of all point sets and stores their order as z-sort tables. */
+		void zSort(bool uploadPoints);
+
+		/** Builds the search grids of all point sets if this has not been done yet (e.g. a single
+		*   point query before the first find_neighbors() call or after set_radius()). */
+		void ensureInitialized();
 	};
 }

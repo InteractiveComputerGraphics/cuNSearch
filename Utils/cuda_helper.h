@@ -31,6 +31,10 @@ public:
 	*/
 	static void CheckLastError();
 
+	/** Throws an exception if status is not cudaSuccess.
+	*/
+	static void CheckError(cudaError_t status);
+
 	static void GetThreadBlocks(unsigned int numberOfElements, unsigned int alignment, /*out*/ unsigned int &numberOfThreadBlocks, /*out*/ unsigned int &numberOfThreads);
 
 

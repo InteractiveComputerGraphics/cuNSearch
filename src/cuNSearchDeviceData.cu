@@ -1,4 +1,11 @@
 #include "cuNSearchDeviceData.h"
+#include <algorithm>
+#include <vector>
+#include <cmath>
+#include <limits>
+#include <new>
+#include <sstream>
+#include <stdexcept>
 
 #include <thrust/device_ptr.h>
 #include <thrust/sort.h>
@@ -7,6 +14,10 @@
 #include <thrust/execution_policy.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/fill.h>
+#include <thrust/scan.h>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_run_length_encode.cuh>
+#include <cub/device/device_scan.cuh>
 
 #ifdef DEBUG
 #define PRINT_STATS true
@@ -77,218 +88,346 @@ namespace cuNSearch
 		//}
 	}
 
+	namespace
+	{
+		/** Runs a CUB device algorithm with temporary storage taken from (and grown in) tempStorage. */
+		template <typename F>
+		void RunCub(thrust::device_vector<unsigned char> &tempStorage, F f)
+		{
+			size_t bytes = 0;
+			CudaHelper::CheckError(f(nullptr, bytes));
+			if (tempStorage.size() < bytes)
+				tempStorage.resize(bytes);
+			CudaHelper::CheckError(f(static_cast<void*>(CudaHelper::GetPointer(tempStorage)), bytes));
+		}
+
+		uint NextPowerOfTwo(uint x)
+		{
+			uint p = 1;
+			while (p < x) p <<= 1;
+			return p;
+		}
+	}
+
 	void cuNSearchDeviceData::computeCellInformation(PointSet &pointSet)
 	{
 		if (pointSet.n_points() == 0)
 			return;
-	
+
 		auto pointSetImpl = pointSet.impl.get();
-		Real3 sceneMin = pointSetImpl->Min;
-		Real3 sceneMax = pointSetImpl->Max;
+		const uint particleCount = static_cast<uint>(pointSet.n_points());
+		const Real cellSize = m_SearchRadius;
+
+		// Bounding box in cells (computeMinMax stores Min/Max = cell * cellSize). Only used to choose
+		// the origin of the cell coordinates and the number of key bits per axis; the memory does
+		// not depend on it.
+		const Real3 sceneMin = pointSetImpl->Min;
+		const Real3 sceneMax = pointSetImpl->Max;
+		double extent = std::max({
+			(static_cast<double>(sceneMax.x) - sceneMin.x) / cellSize,
+			(static_cast<double>(sceneMax.y) - sceneMin.y) / cellSize,
+			(static_cast<double>(sceneMax.z) - sceneMin.z) / cellSize }) + 3.0;   // + padding cell + rounding
+		int coordBits = 2;
+		while (coordBits < CUDA_MAX_COORD_BITS && static_cast<double>(1ull << coordBits) < extent)
+			coordBits++;
 
 		GridInfo gridInfo;
-		gridInfo.ParticleCount = static_cast<uint>(pointSet.n_points());
-		gridInfo.SquaredSearchRadius = m_SearchRadius * m_SearchRadius;
+		gridInfo.ParticleCount = particleCount;
+		gridInfo.SquaredSearchRadius = static_cast<float>(m_SearchRadius * m_SearchRadius);
 		gridInfo.GridMin = sceneMin;
+		gridInfo.GridMin -= Real3(cellSize, cellSize, cellSize);   // one cell padding: coordinates >= 0
+		gridInfo.InvCellSize = static_cast<Real>(1.0) / cellSize;
+		gridInfo.CoordMask = (1ull << coordBits) - 1ull;
 
-		Real cellSize = m_SearchRadius;
-		Real3 gridSize = sceneMax - sceneMin;
-		gridInfo.GridDimension.x = static_cast<unsigned int>(ceil(gridSize.x / cellSize));
-		gridInfo.GridDimension.y = static_cast<unsigned int>(ceil(gridSize.y / cellSize));
-		gridInfo.GridDimension.z = static_cast<unsigned int>(ceil(gridSize.z / cellSize));
+		const uint blocks = pointSetImpl->BlockStartsForParticles;
+		const int threads = pointSetImpl->ThreadsPerBlock;
 
-		//Increase grid by 2 cells in each direciton (+4 in each dimension) to skip bounds checks in the kernel
-		gridInfo.GridDimension.x += 4;
-		gridInfo.GridDimension.y += 4;
-		gridInfo.GridDimension.z += 4;
-		gridInfo.GridMin -= Real3(cellSize, cellSize, cellSize) * (Real)2;
+		// 1. Cell key of each particle
+		USE_TIMING(Timing::startTiming("computeCellInformation - cell keys"));
+		d_CellKeys.resize(particleCount);
+		d_SortedCellKeys.resize(particleCount);
+		d_TempIndices.resize(particleCount);
+		pointSetImpl->d_SortIndices.resize(particleCount);
 
-		//One meta grid cell contains 8x8x8 grild cells. (512)
-		gridInfo.MetaGridDimension.x = static_cast<unsigned int>(ceil(gridInfo.GridDimension.x / (float)CUDA_META_GRID_GROUP_SIZE));
-		gridInfo.MetaGridDimension.y = static_cast<unsigned int>(ceil(gridInfo.GridDimension.y / (float)CUDA_META_GRID_GROUP_SIZE));
-		gridInfo.MetaGridDimension.z = static_cast<unsigned int>(ceil(gridInfo.GridDimension.z / (float)CUDA_META_GRID_GROUP_SIZE));
-
-		// Adjust grid size to multiple of cell size
-		gridSize.x = gridInfo.GridDimension.x * cellSize;
-		gridSize.y = gridInfo.GridDimension.y * cellSize;
-		gridSize.z = gridInfo.GridDimension.z * cellSize;
-
-		gridInfo.GridDelta.x = gridInfo.GridDimension.x / gridSize.x;
-		gridInfo.GridDelta.y = gridInfo.GridDimension.y / gridSize.y;
-		gridInfo.GridDelta.z = gridInfo.GridDimension.z / gridSize.z;
-
-		d_TempSortIndices.resize(gridInfo.ParticleCount);
-
-		uint numberOfCells = (gridInfo.MetaGridDimension.x * gridInfo.MetaGridDimension.y * gridInfo.MetaGridDimension.z) * CUDA_META_GRID_BLOCK_SIZE;
-		pointSet.impl->prepareInternalDataStructures(gridInfo, numberOfCells);
-
-		CudaHelper::CheckLastError();
-		CudaHelper::DeviceSynchronize();
-
-		cudaMemset(CudaHelper::GetPointer(pointSetImpl->d_CellParticleCounts), 0, CudaHelper::GetSizeInBytes(pointSetImpl->d_CellParticleCounts));
-
-		CudaHelper::CheckLastError();
-		CudaHelper::DeviceSynchronize();
-
-		kInsertParticles_Morton << <pointSetImpl->BlockStartsForParticles, pointSetImpl->ThreadsPerBlock >> > (
+		kComputeCellKeys << <blocks, threads >> > (
 			gridInfo,
 			(Real3*)CudaHelper::GetPointer(pointSetImpl->d_Particles),
-			CudaHelper::GetPointer(pointSetImpl->d_ParticleCellIndices),
-			CudaHelper::GetPointer(pointSetImpl->d_CellParticleCounts),
-			CudaHelper::GetPointer(d_TempSortIndices)
-			);
+			CudaHelper::GetPointer(d_CellKeys),
+			CudaHelper::GetPointer(d_TempIndices));
+		CudaHelper::CheckLastError();
+		USE_TIMING(Timing::stopTiming(PRINT_STATS));
 
+		// 2. Sort the particles by cell key (z-order). Only the used key bits are sorted; the radix
+		//    sort is stable, so particles within a cell keep their index order.
+		USE_TIMING(Timing::startTiming("computeCellInformation - radix sort"));
+		{
+			const unsigned long long *keysIn = CudaHelper::GetPointer(d_CellKeys);
+			unsigned long long *keysOut = CudaHelper::GetPointer(d_SortedCellKeys);
+			const uint *valuesIn = CudaHelper::GetPointer(d_TempIndices);
+			uint *valuesOut = CudaHelper::GetPointer(pointSetImpl->d_SortIndices);
+			const int endBit = 3 * coordBits;
+			RunCub(d_TempStorage, [&](void *temp, size_t &bytes)
+			{
+				return cub::DeviceRadixSort::SortPairs(temp, bytes, keysIn, keysOut, valuesIn, valuesOut,
+					static_cast<int>(particleCount), 0, endBit);
+			});
+		}
+		USE_TIMING(Timing::stopTiming(PRINT_STATS));
+
+		// 3. Positions in sorted order (coalesced reads in the queries)
+		pointSetImpl->d_SortedParticles.resize(particleCount);
+		kGatherParticles << <blocks, threads >> > (
+			particleCount,
+			CudaHelper::GetPointer(pointSetImpl->d_SortIndices),
+			(Real3*)CudaHelper::GetPointer(pointSetImpl->d_Particles),
+			(PaddedPoint*)CudaHelper::GetPointer(pointSetImpl->d_SortedParticles));
+		CudaHelper::CheckLastError();
+
+		// 4. Occupied cells: run-length encoding of the sorted keys
+		USE_TIMING(Timing::startTiming("computeCellInformation - occupied cells"));
+		d_UniqueCellKeys.resize(particleCount);
+		d_CellParticleCounts.resize(particleCount);
+		d_CellStarts.resize(particleCount);
+		d_CellCount.resize(1);
+		{
+			const unsigned long long *keys = CudaHelper::GetPointer(d_SortedCellKeys);
+			unsigned long long *uniqueKeys = CudaHelper::GetPointer(d_UniqueCellKeys);
+			uint *counts = CudaHelper::GetPointer(d_CellParticleCounts);
+			uint *numCells = CudaHelper::GetPointer(d_CellCount);
+			RunCub(d_TempStorage, [&](void *temp, size_t &bytes)
+			{
+				return cub::DeviceRunLengthEncode::Encode(temp, bytes, keys, uniqueKeys, counts, numCells,
+					static_cast<int>(particleCount));
+			});
+		}
+		uint cellCount = 0;
+		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_CellCount), &cellCount, 1);
+		{
+			const uint *counts = CudaHelper::GetPointer(d_CellParticleCounts);
+			uint *starts = CudaHelper::GetPointer(d_CellStarts);
+			RunCub(d_TempStorage, [&](void *temp, size_t &bytes)
+			{
+				return cub::DeviceScan::ExclusiveSum(temp, bytes, counts, starts, static_cast<int>(cellCount));
+			});
+		}
+		USE_TIMING(Timing::stopTiming(PRINT_STATS));
+
+		// 5. Hash table of the occupied cells (load factor <= 0.5)
+		USE_TIMING(Timing::startTiming("computeCellInformation - hash table"));
+		const uint tableSize = NextPowerOfTwo(std::max(2u * cellCount, 32u));
+		gridInfo.HashMask = tableSize - 1;
+		CellHashEntry emptyEntry;
+		emptyEntry.Key = CUDA_EMPTY_CELL_KEY;
+		emptyEntry.Start = 0;
+		emptyEntry.Count = 0;
+		pointSetImpl->d_CellHashTable.resize(tableSize);
+		thrust::fill(pointSetImpl->d_CellHashTable.begin(), pointSetImpl->d_CellHashTable.end(), emptyEntry);
+
+		const uint cellThreads = 256;
+		kInsertCells << <(cellCount + cellThreads - 1) / cellThreads, cellThreads >> > (
+			CudaHelper::GetPointer(d_CellCount),
+			CudaHelper::GetPointer(d_UniqueCellKeys),
+			CudaHelper::GetPointer(d_CellStarts),
+			CudaHelper::GetPointer(d_CellParticleCounts),
+			gridInfo.HashMask,
+			CudaHelper::GetPointer(pointSetImpl->d_CellHashTable));
 		CudaHelper::CheckLastError();
 		CudaHelper::DeviceSynchronize();
+		USE_TIMING(Timing::stopTiming(PRINT_STATS));
 
-		thrust::exclusive_scan(
-			pointSetImpl->d_CellParticleCounts.begin(),
-			pointSetImpl->d_CellParticleCounts.end(),
-			pointSetImpl->d_CellOffsets.begin());
-		CudaHelper::DeviceSynchronize();
-
-		kCountingSortIndices << <pointSetImpl->BlockStartsForParticles, pointSetImpl->ThreadsPerBlock >> > (
-			gridInfo,
-			CudaHelper::GetPointer(pointSetImpl->d_ParticleCellIndices),
-			CudaHelper::GetPointer(pointSetImpl->d_CellOffsets),
-			CudaHelper::GetPointer(d_TempSortIndices),
-			CudaHelper::GetPointer(pointSetImpl->d_SortIndices)
-			);
-
-		CudaHelper::DeviceSynchronize();
-
-		auto &tempSequence = d_TempSortIndices;
-		thrust::sequence(tempSequence.begin(), tempSequence.end());
-
-		thrust::gather(
-			pointSetImpl->d_SortIndices.begin(),
-			pointSetImpl->d_SortIndices.end(),
-			tempSequence.begin(),
-			pointSetImpl->d_ReversedSortIndices.begin());
-
-		CudaHelper::CheckLastError();
-		CudaHelper::DeviceSynchronize();
-
-		pointSet.sortIndices.resize(pointSetImpl->d_SortIndices.size());
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(pointSetImpl->d_SortIndices), pointSet.sortIndices.data(), pointSetImpl->d_SortIndices.size());
+		pointSetImpl->gridInfo = gridInfo;
 	}
 
-	void cuNSearchDeviceData::computeNeighborhood(PointSet &queryPointSet, PointSet &pointSet, uint neighborListEntry)
+	void cuNSearchDeviceData::computeZSortTable(PointSet &pointSet)
 	{
-		if (queryPointSet.n_points() == 0)
+		auto pointSetImpl = pointSet.impl.get();
+		const size_t n = pointSet.n_points();
+		if (n == 0 || !pointSetImpl->hasGrid() || pointSetImpl->d_SortIndices.size() != n)
+		{
+			pointSetImpl->d_ZSortTable.clear();
+			pointSet.sortIndices.clear();
 			return;
-	
+		}
+		pointSetImpl->d_ZSortTable = pointSetImpl->d_SortIndices;
+		pointSet.sortIndices.resize(n);
+		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(pointSetImpl->d_SortIndices), pointSet.sortIndices.data(), n);
+	}
+
+	void cuNSearchDeviceData::clearNeighborhood(PointSet &queryPointSet, uint neighborListEntry, bool copyToHost)
+	{
+		NeighborData &result = queryPointSet.impl->m_Neighbors[neighborListEntry];
+		const uint particleCount = static_cast<uint>(queryPointSet.n_points());
+
+		// Already empty lists of the right size?
+		const bool deviceDone = result.PointCount == particleCount && result.TotalCount == 0 &&
+			result.d_Offsets.size() == particleCount + 1 && result.IsCleared;
+		if (deviceDone && (result.HostValid || !copyToHost))
+			return;
+
+		result.PointCount = particleCount;
+		result.TotalCount = 0;
+		result.d_Counts.resize(particleCount);
+		result.d_Offsets.resize(particleCount + 1);
+		thrust::fill(result.d_Counts.begin(), result.d_Counts.end(), 0u);
+		thrust::fill(result.d_Offsets.begin(), result.d_Offsets.end(), 0u);
+		result.d_Neighbors.clear();
+		result.IsCleared = true;
+
+		result.HostValid = false;
+		if (copyToHost)
+		{
+			result.h_Counts.reserve(particleCount);
+			result.h_Offsets.reserve(particleCount + 1);
+			result.h_Neighbors.reserve(1);
+			std::fill(result.h_Counts.data(), result.h_Counts.data() + particleCount, 0u);
+			std::fill(result.h_Offsets.data(), result.h_Offsets.data() + particleCount + 1, 0u);
+			result.HostValid = true;
+		}
+		queryPointSet.updateHostViews();
+	}
+
+	void cuNSearchDeviceData::computeNeighborhood(PointSet &queryPointSet, PointSet &pointSet, uint neighborListEntry, bool copyToHost)
+	{
 		auto queryPointSetImpl = queryPointSet.impl.get();
 		auto pointSetImpl = pointSet.impl.get();
+		NeighborData &result = queryPointSetImpl->m_Neighbors[neighborListEntry];
+		result.IsCleared = false;
 
-		uint particleCount = static_cast<uint>(queryPointSet.n_points());
+		const uint particleCount = static_cast<uint>(queryPointSet.n_points());
+		result.PointCount = particleCount;
+		result.TotalCount = 0;
+		result.HostValid = false;
+		result.d_Counts.resize(particleCount);
+		result.d_Offsets.resize(particleCount + 1);
 
-		USE_TIMING(Timing::startTiming("Execute kNeighborCount"));
-		d_NeighborCounts.resize(particleCount);
-
-		kComputeCounts << <queryPointSetImpl->BlockStartsForParticles, queryPointSetImpl->ThreadsPerBlock >> > (
-			(Real3*)CudaHelper::GetPointer(queryPointSetImpl->d_Particles),
-			static_cast<unsigned int>(queryPointSet.n_points()),
-
-			pointSetImpl->gridInfo,
-			(Real3*)CudaHelper::GetPointer(pointSetImpl->d_Particles),
-			CudaHelper::GetPointer(pointSetImpl->d_CellOffsets),
-			CudaHelper::GetPointer(pointSetImpl->d_CellParticleCounts),
-
-			CudaHelper::GetPointer(d_NeighborCounts),
-			CudaHelper::GetPointer(pointSetImpl->d_ReversedSortIndices)
-			);
-
-		CudaHelper::CheckLastError();
-		CudaHelper::DeviceSynchronize();
-
-		USE_TIMING(Timing::stopTiming(PRINT_STATS));
-		USE_TIMING(Timing::startTiming("Execute exclusive_scan over counts"));
-
-		d_NeighborWriteOffsets.resize(particleCount);
-
-		//Prefix sum over neighbor counts
-		thrust::exclusive_scan(
-			d_NeighborCounts.begin(),
-			d_NeighborCounts.end(),
-			d_NeighborWriteOffsets.begin());
-
-		CudaHelper::DeviceSynchronize();
-
-		//Compute total amount of neighbors
-		uint lastOffset = 0;
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_NeighborWriteOffsets) + particleCount - 1, &lastOffset, 1);
-		uint lastParticleNeighborCount = 0;
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_NeighborCounts) + particleCount - 1, &lastParticleNeighborCount, 1);
-		uint totalNeighborCount = lastOffset + lastParticleNeighborCount;
-		d_Neighbors.resize(totalNeighborCount);
-
-		CudaHelper::DeviceSynchronize();
-
-		USE_TIMING(Timing::stopTiming(PRINT_STATS));
-		USE_TIMING(Timing::startTiming("Execute kNeighborhoodQueryWithCounts"));
-
-		kNeighborhoodQueryWithCounts << <queryPointSetImpl->BlockStartsForParticles, queryPointSetImpl->ThreadsPerBlock >> > (
-			(Real3*)CudaHelper::GetPointer(queryPointSetImpl->d_Particles),
-			static_cast<unsigned int>(queryPointSet.n_points()),
-
-			pointSetImpl->gridInfo,
-			(Real3*)CudaHelper::GetPointer(pointSetImpl->d_Particles),
-			CudaHelper::GetPointer(pointSetImpl->d_CellOffsets),
-			CudaHelper::GetPointer(pointSetImpl->d_CellParticleCounts),
-
-			CudaHelper::GetPointer(d_NeighborWriteOffsets),
-			CudaHelper::GetPointer(d_Neighbors),
-			CudaHelper::GetPointer(pointSetImpl->d_ReversedSortIndices)
-			);
-
-		CudaHelper::CheckLastError();
-		CudaHelper::DeviceSynchronize();
-		USE_TIMING(Timing::stopTiming(PRINT_STATS));
-
-		//Copy data to host
-		USE_TIMING(Timing::startTiming("Neighbor copy from device to host - resize"));
-
-		auto &neighborSet = queryPointSet.neighbors[neighborListEntry];
-
-		if (neighborSet.NeighborCountAllocationSize < totalNeighborCount)
+		if (particleCount == 0)
 		{
-			if (neighborSet.NeighborCountAllocationSize != 0)
+			thrust::fill(result.d_Offsets.begin(), result.d_Offsets.end(), 0u);
+		}
+		else if (pointSet.n_points() == 0)
+		{
+			// Empty point set: no grid has been built for it, so the kernels must not be started.
+			// All query points simply have no neighbors in this point set.
+			thrust::fill(result.d_Counts.begin(), result.d_Counts.end(), 0u);
+			thrust::fill(result.d_Offsets.begin(), result.d_Offsets.end(), 0u);
+		}
+		else
+		{
+			USE_TIMING(Timing::startTiming("Execute kNeighborCount"));
+			LaunchComputeCounts(
+				particleCount,
+				CudaHelper::GetPointer(queryPointSetImpl->d_SortIndices),
+				(PaddedPoint*)CudaHelper::GetPointer(queryPointSetImpl->d_SortedParticles),
+
+				pointSetImpl->gridInfo,
+				(PaddedPoint*)CudaHelper::GetPointer(pointSetImpl->d_SortedParticles),
+				CudaHelper::GetPointer(pointSetImpl->d_CellHashTable),
+
+				CudaHelper::GetPointer(result.d_Counts)
+				);
+			CudaHelper::CheckLastError();
+			USE_TIMING(Timing::stopTiming(PRINT_STATS));
+
+			// offsets[0] = 0, offsets[i + 1] = counts[0] + ... + counts[i]
+			CudaHelper::CheckError(cudaMemsetAsync(CudaHelper::GetPointer(result.d_Offsets), 0, sizeof(uint)));
 			{
-				cudaFreeHost(neighborSet.Neighbors);
+				const uint *counts = CudaHelper::GetPointer(result.d_Counts);
+				uint *offsets = CudaHelper::GetPointer(result.d_Offsets) + 1;
+				RunCub(d_TempStorage, [&](void *temp, size_t &bytes)
+				{
+					return cub::DeviceScan::InclusiveSum(temp, bytes, counts, offsets, static_cast<int>(particleCount));
+				});
 			}
+			uint totalNeighborCount = 0;
+			CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(result.d_Offsets) + particleCount, &totalNeighborCount, 1);
+			result.TotalCount = totalNeighborCount;
+			result.d_Neighbors.resize(totalNeighborCount);
 
-			neighborSet.NeighborCountAllocationSize = static_cast<unsigned int>(totalNeighborCount * 1.5);
-			cudaMallocHost(&neighborSet.Neighbors, sizeof(uint) * neighborSet.NeighborCountAllocationSize);
-		}
-		if (neighborSet.ParticleCountAllocationSize < particleCount)
-		{
-			if (neighborSet.ParticleCountAllocationSize != 0)
+			USE_TIMING(Timing::startTiming("Execute kNeighborhoodQueryWithCounts"));
+			if (totalNeighborCount > 0)
 			{
-				cudaFreeHost(neighborSet.Offsets);
-				cudaFreeHost(neighborSet.Counts);
+				LaunchNeighborhoodQuery(
+					particleCount,
+					CudaHelper::GetPointer(queryPointSetImpl->d_SortIndices),
+					(PaddedPoint*)CudaHelper::GetPointer(queryPointSetImpl->d_SortedParticles),
+
+					pointSetImpl->gridInfo,
+					(PaddedPoint*)CudaHelper::GetPointer(pointSetImpl->d_SortedParticles),
+					CudaHelper::GetPointer(pointSetImpl->d_SortIndices),
+					CudaHelper::GetPointer(pointSetImpl->d_CellHashTable),
+
+					CudaHelper::GetPointer(result.d_Offsets),
+					CudaHelper::GetPointer(result.d_Neighbors)
+					);
+				CudaHelper::CheckLastError();
 			}
-
-			neighborSet.ParticleCountAllocationSize = static_cast<unsigned int>(particleCount * 1.5);
-			cudaMallocHost(&neighborSet.Offsets, sizeof(uint) * neighborSet.ParticleCountAllocationSize);
-			cudaMallocHost(&neighborSet.Counts, sizeof(uint) * neighborSet.ParticleCountAllocationSize);
+			USE_TIMING(Timing::stopTiming(PRINT_STATS));
 		}
 
-		USE_TIMING(Timing::stopTiming(PRINT_STATS));
-		USE_TIMING(Timing::startTiming("Neighbor copy from device to host - MemcpyDeviceToHost"));
-
-		if (PRINT_STATS)
+		if (copyToHost)
 		{
-			int bytesToCopy = totalNeighborCount * 4 + particleCount * 2 * 4;
-			printf("Total neighbors: %d \n", totalNeighborCount);
-			printf("Average neighbors: %d \n", totalNeighborCount / particleCount);
-			printf("Expected amount: %f MB \n", bytesToCopy / (1024.0f * 1024.0f));
+			USE_TIMING(Timing::startTiming("Neighbor copy from device to host"));
+			result.h_Counts.reserve(particleCount);
+			result.h_Offsets.reserve(particleCount + 1);
+			result.h_Neighbors.reserve(result.TotalCount);
+			CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(result.d_Offsets), result.h_Offsets.data(), particleCount + 1);
+			if (particleCount > 0)
+				CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(result.d_Counts), result.h_Counts.data(), particleCount);
+			if (result.TotalCount > 0)
+				CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(result.d_Neighbors), result.h_Neighbors.data(), result.TotalCount);
+			result.HostValid = true;
+			USE_TIMING(Timing::stopTiming(PRINT_STATS));
+		}
+		queryPointSet.updateHostViews();
+	}
+}
+namespace cuNSearch
+{
+	void cuNSearchDeviceData::computeSinglePointNeighborhood(const Real3 &queryPoint, PointSet &pointSet, std::vector<unsigned int> &neighbors)
+	{
+		neighbors.clear();
+		if (pointSet.n_points() == 0)
+			return;
+
+		auto pointSetImpl = pointSet.impl.get();
+
+		// Grid not built yet (should be ensured by the caller).
+		if (!pointSetImpl->hasGrid())
+			return;
+
+		uint capacity = std::max<uint>(256u, static_cast<uint>(d_SinglePointResult.size() > 0 ? d_SinglePointResult.size() - 1 : 0));
+		for (;;)
+		{
+			if (d_SinglePointResult.size() < capacity + 1)
+				d_SinglePointResult.resize(capacity + 1);
+
+			cudaMemset(CudaHelper::GetPointer(d_SinglePointResult), 0, sizeof(uint));
+			kSinglePointQuery << <1, 27 >> > (
+				queryPoint,
+				pointSetImpl->gridInfo,
+				(PaddedPoint*)CudaHelper::GetPointer(pointSetImpl->d_SortedParticles),
+				CudaHelper::GetPointer(pointSetImpl->d_SortIndices),
+				CudaHelper::GetPointer(pointSetImpl->d_CellHashTable),
+				CudaHelper::GetPointer(d_SinglePointResult),
+				capacity
+				);
+			CudaHelper::CheckLastError();
+
+			// Single synchronous copy of count + indices.
+			h_SinglePointResult.resize(capacity + 1);
+			CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_SinglePointResult), h_SinglePointResult.data(), capacity + 1);
+
+			uint count = h_SinglePointResult[0];
+			if (count <= capacity)
+			{
+				neighbors.assign(h_SinglePointResult.begin() + 1, h_SinglePointResult.begin() + 1 + count);
+				break;
+			}
+			// Buffer too small: repeat with a larger buffer.
+			capacity = 2 * count;
 		}
 
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_Neighbors), neighborSet.Neighbors, totalNeighborCount);
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_NeighborCounts), neighborSet.Counts, particleCount);
-		CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_NeighborWriteOffsets), neighborSet.Offsets, particleCount);
-
-		USE_TIMING(Timing::stopTiming(PRINT_STATS));
+		// Deterministic order (the kernel appends in arbitrary order).
+		std::sort(neighbors.begin(), neighbors.end());
 	}
 }

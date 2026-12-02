@@ -21,6 +21,14 @@ namespace cuNSearch
 	#define Real3(x, y, z) make_float3(x, y, z)
 	#endif
 
+	/** Position padded to four components (w unused). The sorted positions of the search grid use
+	*   this layout, so that a position is read with one 16 byte load (float) instead of three
+	*   separate loads. */
+	struct alignas(16) PaddedPoint
+	{
+		Real x, y, z, w;
+	};
+
 	using UInt3 = uint3;
 	#define UInt3(x, y, z) make_uint3(x, y, z)
 	using Int3 = int3;

@@ -15,31 +15,16 @@ namespace cuNSearch
 		copyToDevice();
 	}
 
-	PointSetImplementation& PointSetImplementation::operator=(PointSetImplementation const& other)
-	{
-		if (this != &other)
-		{
-			PointSetImplementation tmp(other);
-			std::swap(tmp, *this);
-		}
-		return *this;
-	}
-
-	void PointSetImplementation::prepareInternalDataStructures(GridInfo &gridInfo, size_t numberOfCells)
-	{
-		this->gridInfo = gridInfo;
-
-		d_ParticleCellIndices.resize(m_ParticleCount);
-		d_SortIndices.resize(m_ParticleCount);
-		d_ReversedSortIndices.resize(m_ParticleCount);
-
-		d_CellOffsets.resize(numberOfCells);
-		d_CellParticleCounts.resize(numberOfCells);
-	}
-
 	void PointSetImplementation::copyToDevice()
 	{
 		d_Particles.resize(m_ParticleCount);
-		CudaHelper::MemcpyHostToDevice(m_Particles, CudaHelper::GetPointer(d_Particles), m_ParticleCount);
+		if (m_ParticleCount > 0)
+			CudaHelper::MemcpyHostToDevice(m_Particles, CudaHelper::GetPointer(d_Particles), m_ParticleCount);
+	}
+
+	void PointSetImplementation::copyToHost()
+	{
+		if (m_ParticleCount > 0)
+			CudaHelper::MemcpyDeviceToHost(CudaHelper::GetPointer(d_Particles), m_Particles, m_ParticleCount);
 	}
 }
