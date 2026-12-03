@@ -72,6 +72,24 @@ The neighbors of a single point of a point set or of an arbitrary position can b
 
 CUDA solvers can keep all data on the GPU: ```find_neighbors_device()``` performs the search with the GPU positions ```PointSet::device_points()```, ```PointSet::device_neighbor_list(j)``` returns the neighbor lists in GPU memory (can be passed to a kernel), ```set_host_neighbor_lists(false)``` avoids the copy of the lists to the host and ```z_sort_device()``` / ```PointSet::sort_field_device()``` sort GPU arrays. See [cuNSearch.h](include/cuNSearch.h) for an example.
 
+## How it Works
+
+cuNSearch divides the space into a uniform grid whose cell size equals the search radius r. All neighbors of a point then lie in its own cell or in the directly adjacent cells (3x3x3 cells in 3D). The images show the steps in 2D.
+
+**1. Cells and keys.** Each point is assigned to the cell that contains it. A cell is identified by a key, the Morton code of its integer cell coordinates (the bits of the coordinates interleaved). Sorting by this key orders the cells along a space-filling Z-curve, so cells that are close in space usually get close keys.
+
+![](images/sparse_grid_1_cells.svg)
+
+**2. Sparse grid.** The points are sorted by their cell key on the GPU (radix sort) and their positions are stored in this order, so the points of a cell are contiguous in memory. The occupied cells are determined from the sorted keys, each with its first point and number of points, and inserted into a hash table. Empty cells are not stored at all: the memory only depends on the number of points, not on the size of the domain, and points can move anywhere in space.
+
+![](images/sparse_grid_2_tables.svg)
+
+**3. Query.** For each point, the neighbor cells are visited. Cells that are farther than r from the point are skipped, the others are looked up in the hash table and the distance to each of their points is tested. The search runs in two passes: the first one counts the neighbors of each point, a prefix sum of the counts gives the position of each list in one array, and the second pass writes the neighbor indices. The resulting lists (compressed sparse row format) stay in GPU memory and are only copied to the host if required. The points are processed in the sorted order, so threads that run together access the same cells.
+
+![](images/sparse_grid_3_query.svg)
+
+The grids of all point sets are rebuilt in each call of `find_neighbors()` (only for point sets that can move). The order of step 2 is also used by `z_sort()`: reordering the point data with it improves the memory access of the search and of the user's own computations.
+
 ## Activation Table
 
 When maintaining multiple it is sometimes desired that only certain point sets can find points from other point sets. Therefore an activation table is implemented where the user can specify whether a point set i searches points in another point set j. When nothing else is specified all point sets will search points in all other point sets. The activation table can be modified with e.g.

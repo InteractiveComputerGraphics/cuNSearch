@@ -1,0 +1,85 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='730' height='470' viewBox='0 0 730 470'>
+<style>
+text { font-family: Arial, Helvetica, sans-serif; fill: #1e293b; }
+.title { font-size: 17px; font-weight: bold; }
+.small { font-size: 11px; fill: #475569; }
+.key { font-size: 12px; font-weight: bold; fill: #1d4ed8; }
+.keyEmpty { font-size: 11px; fill: #94a3b8; }
+.cell { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; }
+.occ { fill: #dbeafe; stroke: #94a3b8; stroke-width: 1; }
+.pt { fill: #334155; }
+</style><rect width='730' height='470' fill='#ffffff'/>
+<text class='title' x='30' y='30'>2. Sorted points, occupied cells and hash table</text>
+<text class='small' x='30' y='62'>a) points sorted by cell key (radix sort): the points of a cell are contiguous</text>
+<rect x='30' y='72' width='30' height='30' fill='#dbeafe' stroke='#64748b'/><text x='45' y='92' text-anchor='middle' style='font-size:12px'>0</text><text class='small' x='45' y='116' text-anchor='middle'>0</text>
+<rect x='60' y='72' width='30' height='30' fill='#dbeafe' stroke='#64748b'/><text x='75' y='92' text-anchor='middle' style='font-size:12px'>0</text><text class='small' x='75' y='116' text-anchor='middle'>1</text>
+<rect x='90' y='72' width='30' height='30' fill='#dbeafe' stroke='#64748b'/><text x='105' y='92' text-anchor='middle' style='font-size:12px'>0</text><text class='small' x='105' y='116' text-anchor='middle'>2</text>
+<rect x='120' y='72' width='30' height='30' fill='#fef3c7' stroke='#64748b'/><text x='135' y='92' text-anchor='middle' style='font-size:12px'>1</text><text class='small' x='135' y='116' text-anchor='middle'>3</text>
+<rect x='150' y='72' width='30' height='30' fill='#fef3c7' stroke='#64748b'/><text x='165' y='92' text-anchor='middle' style='font-size:12px'>1</text><text class='small' x='165' y='116' text-anchor='middle'>4</text>
+<rect x='180' y='72' width='30' height='30' fill='#fef3c7' stroke='#64748b'/><text x='195' y='92' text-anchor='middle' style='font-size:12px'>1</text><text class='small' x='195' y='116' text-anchor='middle'>5</text>
+<rect x='210' y='72' width='30' height='30' fill='#dcfce7' stroke='#64748b'/><text x='225' y='92' text-anchor='middle' style='font-size:12px'>2</text><text class='small' x='225' y='116' text-anchor='middle'>6</text>
+<rect x='240' y='72' width='30' height='30' fill='#dcfce7' stroke='#64748b'/><text x='255' y='92' text-anchor='middle' style='font-size:12px'>2</text><text class='small' x='255' y='116' text-anchor='middle'>7</text>
+<rect x='270' y='72' width='30' height='30' fill='#fce7f3' stroke='#64748b'/><text x='285' y='92' text-anchor='middle' style='font-size:12px'>3</text><text class='small' x='285' y='116' text-anchor='middle'>8</text>
+<rect x='300' y='72' width='30' height='30' fill='#fce7f3' stroke='#64748b'/><text x='315' y='92' text-anchor='middle' style='font-size:12px'>3</text><text class='small' x='315' y='116' text-anchor='middle'>9</text>
+<rect x='330' y='72' width='30' height='30' fill='#fce7f3' stroke='#64748b'/><text x='345' y='92' text-anchor='middle' style='font-size:12px'>3</text><text class='small' x='345' y='116' text-anchor='middle'>10</text>
+<rect x='360' y='72' width='30' height='30' fill='#e0e7ff' stroke='#64748b'/><text x='375' y='92' text-anchor='middle' style='font-size:12px'>4</text><text class='small' x='375' y='116' text-anchor='middle'>11</text>
+<rect x='390' y='72' width='30' height='30' fill='#e0e7ff' stroke='#64748b'/><text x='405' y='92' text-anchor='middle' style='font-size:12px'>4</text><text class='small' x='405' y='116' text-anchor='middle'>12</text>
+<rect x='420' y='72' width='30' height='30' fill='#ffedd5' stroke='#64748b'/><text x='435' y='92' text-anchor='middle' style='font-size:12px'>5</text><text class='small' x='435' y='116' text-anchor='middle'>13</text>
+<rect x='450' y='72' width='30' height='30' fill='#ffedd5' stroke='#64748b'/><text x='465' y='92' text-anchor='middle' style='font-size:12px'>5</text><text class='small' x='465' y='116' text-anchor='middle'>14</text>
+<rect x='480' y='72' width='30' height='30' fill='#ccfbf1' stroke='#64748b'/><text x='495' y='92' text-anchor='middle' style='font-size:12px'>6</text><text class='small' x='495' y='116' text-anchor='middle'>15</text>
+<rect x='510' y='72' width='30' height='30' fill='#f3e8ff' stroke='#64748b'/><text x='525' y='92' text-anchor='middle' style='font-size:12px'>8</text><text class='small' x='525' y='116' text-anchor='middle'>16</text>
+<rect x='540' y='72' width='30' height='30' fill='#f3e8ff' stroke='#64748b'/><text x='555' y='92' text-anchor='middle' style='font-size:12px'>8</text><text class='small' x='555' y='116' text-anchor='middle'>17</text>
+<rect x='570' y='72' width='30' height='30' fill='#fee2e2' stroke='#64748b'/><text x='585' y='92' text-anchor='middle' style='font-size:12px'>9</text><text class='small' x='585' y='116' text-anchor='middle'>18</text>
+<rect x='600' y='72' width='30' height='30' fill='#fee2e2' stroke='#64748b'/><text x='615' y='92' text-anchor='middle' style='font-size:12px'>9</text><text class='small' x='615' y='116' text-anchor='middle'>19</text>
+<rect x='630' y='72' width='30' height='30' fill='#ecfccb' stroke='#64748b'/><text x='645' y='92' text-anchor='middle' style='font-size:12px'>24</text><text class='small' x='645' y='116' text-anchor='middle'>20</text>
+<text class='small' x='666' y='92'>key</text><text class='small' x='666' y='116'>index</text>
+<text class='small' x='30' y='156'>b) occupied cells (run-length encoding of the sorted keys): first point and number of points</text>
+<rect x='30' y='166' width='56' height='58' fill='#dbeafe' stroke='#64748b'/><text x='36' y='184' style='font-size:12px;font-weight:bold'>key 0</text><text class='small' x='36' y='200'>start 0</text><text class='small' x='36' y='215'>count 3</text>
+<rect x='90' y='166' width='56' height='58' fill='#fef3c7' stroke='#64748b'/><text x='96' y='184' style='font-size:12px;font-weight:bold'>key 1</text><text class='small' x='96' y='200'>start 3</text><text class='small' x='96' y='215'>count 3</text>
+<rect x='150' y='166' width='56' height='58' fill='#dcfce7' stroke='#64748b'/><text x='156' y='184' style='font-size:12px;font-weight:bold'>key 2</text><text class='small' x='156' y='200'>start 6</text><text class='small' x='156' y='215'>count 2</text>
+<rect x='210' y='166' width='56' height='58' fill='#fce7f3' stroke='#64748b'/><text x='216' y='184' style='font-size:12px;font-weight:bold'>key 3</text><text class='small' x='216' y='200'>start 8</text><text class='small' x='216' y='215'>count 3</text>
+<rect x='270' y='166' width='56' height='58' fill='#e0e7ff' stroke='#64748b'/><text x='276' y='184' style='font-size:12px;font-weight:bold'>key 4</text><text class='small' x='276' y='200'>start 11</text><text class='small' x='276' y='215'>count 2</text>
+<rect x='330' y='166' width='56' height='58' fill='#ffedd5' stroke='#64748b'/><text x='336' y='184' style='font-size:12px;font-weight:bold'>key 5</text><text class='small' x='336' y='200'>start 13</text><text class='small' x='336' y='215'>count 2</text>
+<rect x='390' y='166' width='56' height='58' fill='#ccfbf1' stroke='#64748b'/><text x='396' y='184' style='font-size:12px;font-weight:bold'>key 6</text><text class='small' x='396' y='200'>start 15</text><text class='small' x='396' y='215'>count 1</text>
+<rect x='450' y='166' width='56' height='58' fill='#f3e8ff' stroke='#64748b'/><text x='456' y='184' style='font-size:12px;font-weight:bold'>key 8</text><text class='small' x='456' y='200'>start 16</text><text class='small' x='456' y='215'>count 2</text>
+<rect x='510' y='166' width='56' height='58' fill='#fee2e2' stroke='#64748b'/><text x='516' y='184' style='font-size:12px;font-weight:bold'>key 9</text><text class='small' x='516' y='200'>start 18</text><text class='small' x='516' y='215'>count 2</text>
+<rect x='570' y='166' width='56' height='58' fill='#ecfccb' stroke='#64748b'/><text x='576' y='184' style='font-size:12px;font-weight:bold'>key 24</text><text class='small' x='576' y='200'>start 20</text><text class='small' x='576' y='215'>count 1</text>
+<text class='small' x='30' y='262'>c) hash table: hash(key) selects a slot, a collision uses the next free slot (key 9 collides with key 3)</text>
+<rect x='30' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='49' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='68' y='272' width='19' height='30' fill='#ffedd5' stroke='#64748b'/><text x='77.5' y='292' text-anchor='middle' style='font-size:11px'>5</text>
+<rect x='87' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='106' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='125' y='272' width='19' height='30' fill='#dbeafe' stroke='#64748b'/><text x='134.5' y='292' text-anchor='middle' style='font-size:11px'>0</text>
+<rect x='144' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='163' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='182' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='201' y='272' width='19' height='30' fill='#fce7f3' stroke='#64748b'/><text x='210.5' y='292' text-anchor='middle' style='font-size:11px'>3</text>
+<rect x='220' y='272' width='19' height='30' fill='#fee2e2' stroke='#64748b'/><text x='229.5' y='292' text-anchor='middle' style='font-size:11px'>9</text>
+<rect x='239' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='258' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='277' y='272' width='19' height='30' fill='#ccfbf1' stroke='#64748b'/><text x='286.5' y='292' text-anchor='middle' style='font-size:11px'>6</text>
+<rect x='296' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='315' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='334' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='353' y='272' width='19' height='30' fill='#fef3c7' stroke='#64748b'/><text x='362.5' y='292' text-anchor='middle' style='font-size:11px'>1</text>
+<rect x='372' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='391' y='272' width='19' height='30' fill='#ecfccb' stroke='#64748b'/><text x='400.5' y='292' text-anchor='middle' style='font-size:11px'>24</text>
+<rect x='410' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='429' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='448' y='272' width='19' height='30' fill='#e0e7ff' stroke='#64748b'/><text x='457.5' y='292' text-anchor='middle' style='font-size:11px'>4</text>
+<rect x='467' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='486' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='505' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='524' y='272' width='19' height='30' fill='#f3e8ff' stroke='#64748b'/><text x='533.5' y='292' text-anchor='middle' style='font-size:11px'>8</text>
+<rect x='543' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='562' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='581' y='272' width='19' height='30' fill='#dcfce7' stroke='#64748b'/><text x='590.5' y='292' text-anchor='middle' style='font-size:11px'>2</text>
+<rect x='600' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<rect x='619' y='272' width='19' height='30' fill='#ffffff' stroke='#64748b'/>
+<text class='small' x='30' y='322'>Each slot stores key, start and count. Only occupied cells are stored: the memory is linear in the number of points,</text>
+<text class='small' x='30' y='338'>independent of the size of the domain.</text>
+<text class='small' x='30' y='378'>Lookup of a cell: compute its key from the cell coordinates, hash it, and compare the keys starting at that slot until</text>
+<text class='small' x='30' y='394'>the key is found (points start ... start + count - 1 in row a) or an empty slot is reached (the cell is empty).</text>
+<text class='small' x='30' y='434'>Positions are stored in the sorted order (z-order), so points that are close in space are also close in memory.</text>
+</svg>

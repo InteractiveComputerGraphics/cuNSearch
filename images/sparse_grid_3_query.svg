@@ -1,0 +1,67 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='770' height='430' viewBox='0 0 770 430'>
+<style>
+text { font-family: Arial, Helvetica, sans-serif; fill: #1e293b; }
+.title { font-size: 17px; font-weight: bold; }
+.small { font-size: 11px; fill: #475569; }
+.key { font-size: 12px; font-weight: bold; fill: #1d4ed8; }
+.keyEmpty { font-size: 11px; fill: #94a3b8; }
+.cell { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; }
+.occ { fill: #dbeafe; stroke: #94a3b8; stroke-width: 1; }
+.pt { fill: #334155; }
+</style><rect width='770' height='430' fill='#ffffff'/>
+<text class='title' x='40' y='30'>3. Query of the neighbors of a point</text>
+<rect class='occ' x='40' y='300' width='80' height='80'/>
+<rect class='occ' x='40' y='220' width='80' height='80'/>
+<rect class='occ' x='40' y='140' width='80' height='80'/>
+<rect class='cell' x='40' y='60' width='80' height='80'/>
+<rect class='occ' x='120' y='300' width='80' height='80'/>
+<rect class='occ' x='120' y='220' width='80' height='80'/>
+<rect class='occ' x='120' y='140' width='80' height='80'/>
+<rect class='cell' x='120' y='60' width='80' height='80'/>
+<rect class='occ' x='200' y='300' width='80' height='80'/>
+<rect class='occ' x='200' y='220' width='80' height='80'/>
+<rect class='cell' x='200' y='140' width='80' height='80'/>
+<rect class='cell' x='200' y='60' width='80' height='80'/>
+<rect class='occ' x='280' y='300' width='80' height='80'/>
+<rect class='cell' x='280' y='220' width='80' height='80'/>
+<rect class='cell' x='280' y='140' width='80' height='80'/>
+<rect class='cell' x='280' y='60' width='80' height='80'/>
+<rect class='cell' x='360' y='300' width='80' height='80'/>
+<rect class='cell' x='360' y='220' width='80' height='80'/>
+<rect class='occ' x='360' y='140' width='80' height='80'/>
+<rect class='cell' x='360' y='60' width='80' height='80'/>
+<rect class='cell' x='440' y='300' width='80' height='80'/>
+<rect class='cell' x='440' y='220' width='80' height='80'/>
+<rect class='cell' x='440' y='140' width='80' height='80'/>
+<rect class='cell' x='440' y='60' width='80' height='80'/>
+<rect x='40' y='140' width='80' height='80' fill='#e2e8f0' stroke='#94a3b8'/><line x1='40' y1='140' x2='120' y2='220' stroke='#94a3b8'/><line x1='120' y1='140' x2='40' y2='220' stroke='#94a3b8'/>
+<rect x='40' y='140' width='240' height='240' fill='none' stroke='#2563eb' stroke-width='3'/>
+<circle cx='180' cy='276' r='80' fill='#fee2e2' fill-opacity='0.45' stroke='#dc2626' stroke-width='1.5' stroke-dasharray='5,4'/>
+<circle cx='64' cy='356' r='4' fill='#334155'/>
+<circle cx='96' cy='360' r='4' fill='#334155'/>
+<circle cx='80' cy='324' r='4' fill='#334155'/>
+<circle cx='136' cy='356' r='4' fill='#334155'/>
+<circle cx='168' cy='364' r='4' fill='#334155'/>
+<circle cx='184' cy='328' r='4' fill='#16a34a'/>
+<circle cx='224' cy='348' r='4' fill='#334155'/>
+<circle cx='256' cy='320' r='4' fill='#334155'/>
+<circle cx='300' cy='356' r='4' fill='#334155'/>
+<circle cx='328' cy='336' r='4' fill='#334155'/>
+<circle cx='60' cy='268' r='4' fill='#334155'/>
+<circle cx='96' cy='240' r='4' fill='#334155'/>
+<circle cx='144' cy='284' r='4' fill='#16a34a'/>
+<circle cx='156' cy='244' r='4' fill='#16a34a'/>
+<circle cx='228' cy='280' r='4' fill='#16a34a'/>
+<circle cx='64' cy='196' r='4' fill='#334155'/>
+<circle cx='92' cy='204' r='4' fill='#334155'/>
+<circle cx='140' cy='192' r='4' fill='#334155'/>
+<circle cx='176' cy='204' r='4' fill='#16a34a'/>
+<circle cx='400' cy='172' r='4' fill='#334155'/>
+<circle cx='180' cy='276' r='6' fill='#dc2626'/>
+<line x1='180' y1='276' x2='236.8' y2='219.2' stroke='#dc2626' stroke-width='1.5'/><text x='197.6' y='242.4' style='font-size:13px;fill:#dc2626'>r</text>
+<circle cx='559' cy='69' r='6' fill='#dc2626'/><text class='small' x='576' y='73'>query point</text>
+<circle cx='559' cy='97' r='4' fill='#16a34a'/><text class='small' x='576' y='101'>neighbor (distance &lt; r)</text>
+<rect x='550' y='116' width='18' height='18' fill='none' stroke='#2563eb' stroke-width='3'/><text class='small' x='576' y='129'>neighbor cells</text><text class='small' x='576' y='143'>(3x3, in 3D 3x3x3)</text>
+<rect x='550' y='158' width='18' height='18' fill='#e2e8f0' stroke='#94a3b8'/><text class='small' x='576' y='171'>skipped: farther than r</text><text class='small' x='576' y='185'>from the query point</text>
+<text class='small' x='550' y='225'>For each visited cell: look up</text><text class='small' x='550' y='240'>the key in the hash table and</text><text class='small' x='550' y='255'>test the distance to the points</text><text class='small' x='550' y='270'>of the cell.</text>
+</svg>

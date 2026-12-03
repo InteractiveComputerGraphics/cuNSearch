@@ -1,0 +1,87 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='770' height='430' viewBox='0 0 770 430'>
+<style>
+text { font-family: Arial, Helvetica, sans-serif; fill: #1e293b; }
+.title { font-size: 17px; font-weight: bold; }
+.small { font-size: 11px; fill: #475569; }
+.key { font-size: 12px; font-weight: bold; fill: #1d4ed8; }
+.keyEmpty { font-size: 11px; fill: #94a3b8; }
+.cell { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1; }
+.occ { fill: #dbeafe; stroke: #94a3b8; stroke-width: 1; }
+.pt { fill: #334155; }
+</style><rect width='770' height='430' fill='#ffffff'/>
+<text class='title' x='40' y='30'>1. Cells and cell keys</text>
+<rect class='occ' x='40' y='300' width='80' height='80'/>
+<text class='key' x='45' y='315'>0</text>
+<rect class='occ' x='40' y='220' width='80' height='80'/>
+<text class='key' x='45' y='235'>2</text>
+<rect class='occ' x='40' y='140' width='80' height='80'/>
+<text class='key' x='45' y='155'>8</text>
+<rect class='cell' x='40' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='45' y='75'>10</text>
+<rect class='occ' x='120' y='300' width='80' height='80'/>
+<text class='key' x='125' y='315'>1</text>
+<rect class='occ' x='120' y='220' width='80' height='80'/>
+<text class='key' x='125' y='235'>3</text>
+<rect class='occ' x='120' y='140' width='80' height='80'/>
+<text class='key' x='125' y='155'>9</text>
+<rect class='cell' x='120' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='125' y='75'>11</text>
+<rect class='occ' x='200' y='300' width='80' height='80'/>
+<text class='key' x='205' y='315'>4</text>
+<rect class='occ' x='200' y='220' width='80' height='80'/>
+<text class='key' x='205' y='235'>6</text>
+<rect class='cell' x='200' y='140' width='80' height='80'/>
+<text class='keyEmpty' x='205' y='155'>12</text>
+<rect class='cell' x='200' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='205' y='75'>14</text>
+<rect class='occ' x='280' y='300' width='80' height='80'/>
+<text class='key' x='285' y='315'>5</text>
+<rect class='cell' x='280' y='220' width='80' height='80'/>
+<text class='keyEmpty' x='285' y='235'>7</text>
+<rect class='cell' x='280' y='140' width='80' height='80'/>
+<text class='keyEmpty' x='285' y='155'>13</text>
+<rect class='cell' x='280' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='285' y='75'>15</text>
+<rect class='cell' x='360' y='300' width='80' height='80'/>
+<text class='keyEmpty' x='365' y='315'>16</text>
+<rect class='cell' x='360' y='220' width='80' height='80'/>
+<text class='keyEmpty' x='365' y='235'>18</text>
+<rect class='occ' x='360' y='140' width='80' height='80'/>
+<text class='key' x='365' y='155'>24</text>
+<rect class='cell' x='360' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='365' y='75'>26</text>
+<rect class='cell' x='440' y='300' width='80' height='80'/>
+<text class='keyEmpty' x='445' y='315'>17</text>
+<rect class='cell' x='440' y='220' width='80' height='80'/>
+<text class='keyEmpty' x='445' y='235'>19</text>
+<rect class='cell' x='440' y='140' width='80' height='80'/>
+<text class='keyEmpty' x='445' y='155'>25</text>
+<rect class='cell' x='440' y='60' width='80' height='80'/>
+<text class='keyEmpty' x='445' y='75'>27</text>
+<circle class='pt' cx='64' cy='356' r='4'/>
+<circle class='pt' cx='96' cy='360' r='4'/>
+<circle class='pt' cx='80' cy='324' r='4'/>
+<circle class='pt' cx='136' cy='356' r='4'/>
+<circle class='pt' cx='168' cy='364' r='4'/>
+<circle class='pt' cx='184' cy='328' r='4'/>
+<circle class='pt' cx='224' cy='348' r='4'/>
+<circle class='pt' cx='256' cy='320' r='4'/>
+<circle class='pt' cx='300' cy='356' r='4'/>
+<circle class='pt' cx='328' cy='336' r='4'/>
+<circle class='pt' cx='60' cy='268' r='4'/>
+<circle class='pt' cx='96' cy='240' r='4'/>
+<circle class='pt' cx='144' cy='284' r='4'/>
+<circle class='pt' cx='180' cy='276' r='4'/>
+<circle class='pt' cx='156' cy='244' r='4'/>
+<circle class='pt' cx='228' cy='280' r='4'/>
+<circle class='pt' cx='64' cy='196' r='4'/>
+<circle class='pt' cx='92' cy='204' r='4'/>
+<circle class='pt' cx='140' cy='192' r='4'/>
+<circle class='pt' cx='176' cy='204' r='4'/>
+<circle class='pt' cx='400' cy='172' r='4'/>
+<line x1='40' y1='398' x2='120' y2='398' stroke='#475569' stroke-width='1.5'/><line x1='40' y1='393' x2='40' y2='403' stroke='#475569'/><line x1='120' y1='393' x2='120' y2='403' stroke='#475569'/>
+<text class='small' x='128' y='402'>cell size = search radius r</text>
+<rect class='occ' x='550' y='60' width='18' height='18'/><text class='small' x='576' y='73'>occupied cell</text>
+<rect class='cell' x='550' y='88' width='18' height='18'/><text class='small' x='576' y='101'>empty cell (not stored)</text>
+<text class='key' x='550' y='136'>13</text><text class='small' x='576' y='136'>cell key (Morton code</text><text class='small' x='576' y='150'>of the cell coordinates)</text>
+</svg>
